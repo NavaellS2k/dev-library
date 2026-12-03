@@ -484,16 +484,26 @@ describe('ui server over real http', () => {
     });
   });
 
-  it('rejects an oversized body', async () => {
+  it('rejects an oversized body without leaving the client hanging', async () => {
     await withServer(async (handle) => {
+      // An explicit deadline: the point of this test is that the server answers
+      // or closes promptly, so a hang here is a failure rather than a timeout
+      // for the whole suite to absorb.
       const res = await fetch(`http://127.0.0.1:${handle.port}/api/toggle`, {
         method: 'POST',
         headers: { [TOKEN_HEADER]: handle.token, 'content-type': 'application/json' },
         body: JSON.stringify({ pad: 'x'.repeat(2 * 1024 * 1024) }),
-      }).catch(() => null);
-      expect(res === null || res.status === 413).toBe(true);
+        signal: AbortSignal.timeout(10_000),
+      }).catch((err: Error) => err);
+
+      if (res instanceof Error) {
+        // A connection reset is acceptable; a timeout is not.
+        expect(res.name).not.toBe('TimeoutError');
+      } else {
+        expect(res.status).toBe(413);
+      }
     });
-  });
+  }, 30_000);
 
   it('rejects an invalid JSON body', async () => {
     await withServer(async (handle) => {

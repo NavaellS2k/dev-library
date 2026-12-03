@@ -151,8 +151,16 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServerHand
       if (req.method === 'POST') {
         const raw = await readBody(req);
         if (raw === null) {
-          res.writeHead(413, { 'content-type': 'application/json' });
+          // Answer, then close. Destroying the request before replying leaves a
+          // client that is still uploading waiting for a response that never
+          // arrives, which looks exactly like a hang.
+          res.writeHead(413, {
+            'content-type': 'application/json',
+            connection: 'close',
+            ...securityHeaders(),
+          });
           res.end(JSON.stringify({ error: 'body too large' }));
+          req.destroy();
           return;
         }
         if (raw.trim() !== '') {
@@ -239,22 +247,32 @@ function headerValue(req: http.IncomingMessage, name: string): string | undefine
   return Array.isArray(value) ? value[0] : value;
 }
 
+/** Read the body, or resolve null once it exceeds the cap. */
 function readBody(req: http.IncomingMessage): Promise<string | null> {
   return new Promise((resolve) => {
     let data = '';
     let size = 0;
+    let settled = false;
+    const settle = (value: string | null): void => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
     req.setEncoding('utf8');
     req.on('data', (chunk: string) => {
+      if (settled) return;
       size += Buffer.byteLength(chunk, 'utf8');
       if (size > MAX_BODY_BYTES) {
-        resolve(null);
-        req.destroy();
+        // Stop reading but leave the socket alone: the caller replies first.
+        req.pause();
+        settle(null);
         return;
       }
       data += chunk;
     });
-    req.on('end', () => resolve(data));
-    req.on('error', () => resolve(data));
+    req.on('end', () => settle(data));
+    req.on('error', () => settle(data));
+    req.on('aborted', () => settle(data));
   });
 }
 
