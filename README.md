@@ -543,15 +543,24 @@ Measured by `npm run measure` on the reference machine (Linux, Node v26.14.0):
 
 | Budget | Target | Measured |
 |---|---|---|
-| MCP tool schema | < 350 tokens | **214** (854 chars, on the wire) |
+| MCP tool schema | < 350 tokens | **214** (854 chars, measured on the wire) |
 | Static UI bundle | < 200 KB | **42.6 KB** |
-| CLI startup (`--help`) | < 100 ms | **86 ms** fastest, 94 ms median |
-| Bare `node` floor, same machine | — | ~70 ms |
-| Tests | all pass | **574 passing** |
+| CLI startup (`devlib --help`) | < 100 ms | **72 ms** fastest, 82 ms median |
+| Bare `node` floor, same machine | — | 67 ms fastest, 71 ms median |
+| **dev-library's own overhead** | — | **5.5 ms** |
+| Tests | all pass | **576 passing** (+1 Windows-only, skipped elsewhere) |
 | Dependency vulnerabilities | none | **0** |
 
-Runtime dependencies: `zod`, `yaml`, `smol-toml`. All three are loaded lazily — `devlib --help`
-touches none of them, which is most of that startup figure.
+The overhead row is the honest one. Most of that 72 ms is Node booting at all, which no CLI can
+avoid; what `dev-library` is accountable for is the ~5 ms it adds on top, and that is why the
+output helpers live in a dependency-free module and the runtime, the adapters and all three
+runtime dependencies (`zod`, `yaml`, `smol-toml`) are loaded only once a real command is
+dispatched. `devlib --help` touches none of them.
+
+Overhead is computed from the fastest of each series rather than the median: on a loaded machine
+medians are dominated by scheduler noise, to the point where the bare-node floor can measure slower
+than the CLI. `npm run measure` prints the load average alongside the figures so you can see
+whether to trust them.
 
 > **On token counts.** `dev-library` ships no tokenizer: a BPE table would dwarf the rest of the CLI
 > and is not worth the startup cost for a budgeting heuristic. Every figure uses the ~4
@@ -583,7 +592,7 @@ Stated plainly, so nothing here is a surprise:
 npm install
 npm run typecheck     # tsc --noEmit over src, tests and scripts
 npm run build         # tsup bundle + copy the UI with its size budget enforced
-npm test              # 574 tests
+npm test              # 576 tests
 npm run measure       # schema tokens, UI size, startup
 ```
 

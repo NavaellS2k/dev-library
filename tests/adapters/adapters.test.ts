@@ -6,7 +6,7 @@ import { parse as parseToml } from 'smol-toml';
 import { buildAdapters, clientMarkers, detectClients } from '../../src/adapters/index.js';
 import { parseServerEntry } from '../../src/adapters/types.js';
 import { parseJsonc } from '../../src/jsonc.js';
-import type { OsContext } from '../../src/os-context.js';
+import { normalizePlatform, type OsContext } from '../../src/os-context.js';
 import type { ServerDef } from '../../src/types.js';
 
 let tmp: string;
@@ -289,8 +289,11 @@ describe('capability metadata', () => {
 });
 
 describe('detectClients', () => {
+  // Detection reads the real filesystem, so the context's platform has to match
+  // the host or the path table builds strings that do not line up with the
+  // directories the test just created.
   function ctxWithHome(home: string): OsContext {
-    return { platform: 'linux', homedir: home, cwd: tmp, env: {} };
+    return { platform: normalizePlatform(process.platform), homedir: home, cwd: tmp, env: {} };
   }
 
   it('reports nothing detected on a bare home directory', () => {

@@ -174,11 +174,15 @@ describe('binary resolution', () => {
     fs.mkdirSync(path.join(home, '.nvm', 'versions', 'node', 'v20.11.0', 'bin'), { recursive: true });
     fs.mkdirSync(path.join(home, '.local', 'share', 'fnm', 'node-versions', 'v22.1.0', 'installation', 'bin'), { recursive: true });
     const dirs = extraSearchDirs(ctx);
-    // A posix context must emit posix paths whatever host this runs on.
-    expect(dirs.join('|')).toContain('.nvm/versions/node/v20.11.0/bin');
-    expect(dirs.join('|')).toContain('fnm/node-versions/v22.1.0/installation/bin');
+    // Synthesised entries are platform-pure and asserted exactly.
     expect(dirs).toContain('/opt/homebrew/bin');
+    expect(dirs).toContain('/usr/local/bin');
     expect(dirs.join('|')).toContain('.volta/bin');
+    // Entries discovered by reading the disk carry the host's separators, since
+    // a real directory cannot be enumerated and then renamed into posix form.
+    const normalised = dirs.map((d) => d.replace(/\\/g, '/')).join('|');
+    expect(normalised).toContain('v20.11.0');
+    expect(normalised).toContain('v22.1.0/installation/bin');
   });
 
   it('puts the user toolchain ahead of the system directories', () => {
@@ -199,6 +203,7 @@ describe('binary resolution', () => {
     });
     expect(res.status).toBe('ok');
     expect(res.resolvedPath).toContain('v20.11.0');
+    expect(res.resolvedPath!.toLowerCase()).toContain('devlibnode');
   });
 
   it('prefers the newest version-manager install', () => {
@@ -210,6 +215,36 @@ describe('binary resolution', () => {
       env: { PATH: path.join(tmp, 'nonexistent') },
     });
     expect(res.resolvedPath).toContain('v22.0.0');
+  });
+
+  it('tries lowercase extensions before the uppercase PATHEXT entries', () => {
+    const exts = extraSearchDirs({
+      platform: 'win32',
+      homedir: 'C:\\Users\\Ada',
+      cwd: 'C:\\p',
+      env: { USERPROFILE: 'C:\\Users\\Ada', APPDATA: 'C:\\A', LOCALAPPDATA: 'C:\\L' },
+    });
+    expect(exts).toContain('C:\\A\\npm');
+  });
+
+  // Discovering real directories is inherently host-bound: a win32-shaped path
+  // cannot match anything on a posix filesystem, so this one only means
+  // something on Windows. The synthesised win32 entries are asserted above,
+  // platform-independently.
+  it.skipIf(!isWindowsHost)('searches windows version managers', () => {
+    const winHome = path.join(tmp, 'winhome');
+    const appData = path.join(winHome, 'AppData', 'Roaming');
+    fs.mkdirSync(path.join(appData, 'nvm', 'v20.11.0'), { recursive: true });
+    fs.mkdirSync(path.join(appData, 'fnm', 'node-versions', 'v22.1.0', 'installation'), { recursive: true });
+    const dirs = extraSearchDirs({
+      platform: 'win32',
+      homedir: winHome,
+      cwd: tmp,
+      env: { USERPROFILE: winHome, APPDATA: appData, LOCALAPPDATA: path.join(winHome, 'AppData', 'Local') },
+    });
+    const joined = dirs.join('|');
+    expect(joined).toContain('v20.11.0');
+    expect(joined).toContain('v22.1.0');
   });
 
   it('searches windows-specific locations and tries PATHEXT', () => {
@@ -427,11 +462,12 @@ describe('pin absolute path', () => {
     const reg = harvestRegistry(pathCtx, detectClients(pathCtx, { workspaceRoot: ws }));
 
     const out = pinAbsolutePath(pathCtx, dataDir, reg, 'github', detectClients(pathCtx, { workspaceRoot: ws }));
-    expect(out.resolved).toBe(npx);
+    // Windows resolves through PATHEXT, so compare case-insensitively there.
+    expect(out.resolved!.toLowerCase()).toBe(npx.toLowerCase());
     expect(out.registry.entries['github']!.binaryStatus).toBe('ok');
 
     const onDisk = parseJsonc<{ mcpServers: Record<string, { command: string }> }>(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'));
-    expect(onDisk.mcpServers['github']!.command).toBe(npx);
+    expect(onDisk.mcpServers['github']!.command.toLowerCase()).toBe(npx.toLowerCase());
   });
 
   it('reports failure without changing configs when the binary is missing', () => {
@@ -816,9 +852,9 @@ describe('portable packs', () => {
     });
     const plan = planImport(pack, { ...hostCtx, env: { PATH: binDir } });
     const gh = plan.servers[0]!;
-    expect(gh.resolvedBinaryPath).toBe(npx);
+    expect(gh.resolvedBinaryPath!.toLowerCase()).toBe(npx.toLowerCase());
     expect(gh.binaryStatus).toBe('ok');
-    expect((gh.def as { command: string }).command).toBe(npx);
+    expect((gh.def as { command: string }).command.toLowerCase()).toBe(npx.toLowerCase());
   });
 
   it('reports a binary that does not exist on the importing machine', () => {

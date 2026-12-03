@@ -21,7 +21,12 @@ export interface BinaryResolution {
  */
 function windowsExtensions(ctx: OsContext): string[] {
   const pathext = envGet(ctx, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD';
-  return ['', ...pathext.split(';').filter((e) => e !== '')];
+  const declared = pathext.split(';').filter((e) => e !== '');
+  // Lowercase first: PATHEXT is conventionally uppercase, but the files on disk
+  // are not, and resolving to "npx.CMD" when the file is "npx.cmd" produces a
+  // path that works but reads as wrong in a config file.
+  const lowered = declared.map((e) => e.toLowerCase());
+  return [...new Set(['', ...lowered, ...declared])];
 }
 
 /**
@@ -49,6 +54,18 @@ export function extraSearchDirs(ctx: OsContext): string[] {
     dirs.push(p.join(home, '.volta', 'bin'));
     dirs.push(p.join(home, '.cargo', 'bin'));
     dirs.push(p.join(home, '.local', 'bin'));
+    dirs.push(p.join(home, '.bun', 'bin'));
+    // nvm-windows, fnm and asdf-style layouts, one directory per version.
+    if (appData) {
+      dirs.push(...versionManagerBins(ctx, p.join(appData, 'nvm'), []));
+      dirs.push(...versionManagerBins(ctx, p.join(appData, 'fnm', 'node-versions'), ['installation']));
+    }
+    if (localAppData) {
+      dirs.push(...versionManagerBins(ctx, p.join(localAppData, 'fnm', 'node-versions'), ['installation']));
+      dirs.push(...versionManagerBins(ctx, p.join(localAppData, 'nvm'), []));
+    }
+    dirs.push(...versionManagerBins(ctx, p.join(home, '.nvm', 'versions', 'node'), ['bin']));
+    dirs.push(...versionManagerBins(ctx, p.join(home, 'scoop', 'apps', 'nodejs', 'current'), []));
     dirs.push('C:\\Program Files\\nodejs');
   } else {
     // Order matters. Someone running nvm or fnm expects the runtime they

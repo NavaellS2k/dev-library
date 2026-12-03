@@ -10,7 +10,9 @@ import {
   planShortcuts,
   removeShortcuts,
 } from '../src/shortcut/index.js';
-import type { OsContext } from '../src/os-context.js';
+import { normalizePlatform, type OsContext } from '../src/os-context.js';
+
+const HOST = normalizePlatform(process.platform);
 
 const self = { nodePath: '/usr/local/bin/node', cliPath: '/opt/dev-library/dist/cli.js' };
 let tmp: string;
@@ -82,7 +84,7 @@ describe('linux desktop entry', () => {
     expect(plan.powershell).toEqual([]);
   });
 
-  it('adds a Desktop copy only when a Desktop directory exists', () => {
+  it.skipIf(HOST === 'win32')('adds a Desktop copy only when a Desktop directory exists', () => {
     const withoutDesktop = planShortcuts({ ...linux, homedir: tmp }, self, path.join(tmp, '.dev-library'));
     expect(withoutDesktop.files.filter((f) => f.path.endsWith(LINUX_ENTRY))).toHaveLength(1);
 
@@ -168,29 +170,58 @@ describe('macOS app bundle', () => {
 });
 
 describe('create and remove on this machine', () => {
-  it('writes the planned files, makes them executable, and removes them again', async () => {
-    const ctx: OsContext = { platform: 'linux', homedir: tmp, cwd: tmp, env: {} };
+  /** A context matching the host, so planned paths match the real filesystem. */
+  function hostCtx(): OsContext {
+    return {
+      platform: HOST,
+      homedir: tmp,
+      cwd: tmp,
+      env: {
+        USERPROFILE: tmp,
+        APPDATA: path.join(tmp, 'AppData', 'Roaming'),
+        LOCALAPPDATA: path.join(tmp, 'AppData', 'Local'),
+        XDG_DATA_HOME: path.join(tmp, '.local', 'share'),
+      },
+    };
+  }
+
+  it('writes every planned file and removes them all again', async () => {
+    const ctx = hostCtx();
     const dataDir = path.join(tmp, '.dev-library');
     fs.mkdirSync(path.join(tmp, 'Desktop'), { recursive: true });
 
+    const planned = planShortcuts(ctx, self, dataDir);
+    const result = await createShortcuts(ctx, self, dataDir);
+
+    // Every file we planned to write exists, whatever this platform's shape is.
+    for (const file of planned.files) {
+      expect(fs.existsSync(file.path), file.path).toBe(true);
+    }
+    expect(result.created.length).toBeGreaterThan(0);
+    for (const file of planned.files.filter((f) => f.executable)) {
+      expect(fs.statSync(file.path).mode & 0o111, file.path).toBeGreaterThan(0);
+    }
+
+    removeShortcuts(ctx, self, dataDir);
+    for (const target of planned.removable) {
+      expect(fs.existsSync(target), target).toBe(false);
+    }
+  });
+
+  it('writes a .desktop entry and an svg icon on linux', async () => {
+    if (HOST !== 'linux') return;
+    const ctx = hostCtx();
+    const dataDir = path.join(tmp, '.dev-library');
+    fs.mkdirSync(path.join(tmp, 'Desktop'), { recursive: true });
     const result = await createShortcuts(ctx, self, dataDir);
     expect(result.failed).toEqual([]);
     expect(result.usedPowershell).toBe(false);
-
-    const entry = path.join(tmp, '.local', 'share', 'applications', LINUX_ENTRY);
-    expect(fs.existsSync(entry)).toBe(true);
-    expect(fs.statSync(entry).mode & 0o111).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(tmp, '.local', 'share', 'applications', LINUX_ENTRY))).toBe(true);
     expect(fs.existsSync(path.join(tmp, 'Desktop', LINUX_ENTRY))).toBe(true);
     expect(fs.existsSync(path.join(dataDir, 'icons', 'dev-library.svg'))).toBe(true);
-
-    const removed = removeShortcuts(ctx, self, dataDir);
-    expect(removed.length).toBeGreaterThanOrEqual(3);
-    expect(fs.existsSync(entry)).toBe(false);
-    expect(fs.existsSync(path.join(tmp, 'Desktop', LINUX_ENTRY))).toBe(false);
   });
 
   it('removing twice is harmless', () => {
-    const ctx: OsContext = { platform: 'linux', homedir: tmp, cwd: tmp, env: {} };
-    expect(removeShortcuts(ctx, self, path.join(tmp, '.dev-library'))).toEqual([]);
+    expect(removeShortcuts(hostCtx(), self, path.join(tmp, '.dev-library'))).toEqual([]);
   });
 });
