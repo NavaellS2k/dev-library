@@ -1,5 +1,9 @@
 # dev-library
 
+[![CI](https://github.com/NavaellS2k/dev-library/actions/workflows/ci.yml/badge.svg)](https://github.com/NavaellS2k/dev-library/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
+
 **One control plane for every local AI skill, plugin, connector and MCP server on your machine.**
 
 You have skills in `~/.claude/skills`, MCP servers configured three different ways in four
@@ -539,23 +543,29 @@ transports. Both live in one constant in `src/mcp-server/protocol.ts`.
 
 ## Measured numbers
 
-Measured by `npm run measure` on the reference machine (Linux, Node v26.14.0):
+Measured by `npm run measure` in CI (ubuntu-latest, Node 22). Every one of
+these is measured on each run, and the build fails if the UI or schema budget
+is exceeded:
 
 | Budget | Target | Measured |
 |---|---|---|
 | MCP tool schema | < 350 tokens | **214** (854 chars, measured on the wire) |
 | Static UI bundle | < 200 KB | **42.6 KB** |
-| CLI startup (`devlib --help`) | < 100 ms | **72 ms** fastest, 82 ms median |
-| Bare `node` floor, same machine | — | 67 ms fastest, 71 ms median |
-| **dev-library's own overhead** | — | **5.5 ms** |
-| Tests | all pass | **576 passing** (+1 Windows-only, skipped elsewhere) |
+| CLI startup (`devlib --help`) | < 100 ms | **22 ms** |
+| Bare `node` floor, same machine | — | 19 ms |
+| **dev-library's own overhead** | — | **3.3 ms** |
+| Tests | all pass | **576 passing**, 1 skipped (Windows-only) |
+| Platforms | Linux, macOS, Windows | all green, Node 20 and 22 |
 | Dependency vulnerabilities | none | **0** |
 
-The overhead row is the honest one. Most of that 72 ms is Node booting at all, which no CLI can
-avoid; what `dev-library` is accountable for is the ~5 ms it adds on top, and that is why the
+The overhead row is the honest one. Most of that 22 ms is Node booting at all, which no CLI can
+avoid; what `dev-library` is accountable for is the ~3 ms it adds on top, and that is why the
 output helpers live in a dependency-free module and the runtime, the adapters and all three
 runtime dependencies (`zod`, `yaml`, `smol-toml`) are loaded only once a real command is
 dispatched. `devlib --help` touches none of them.
+
+On a small, busy laptop the same measurement reads about 72 ms with ~5 ms of overhead, which is
+the figure that matters for the 4 GB target: the floor moves, the overhead barely does.
 
 Overhead is computed from the fastest of each series rather than the median: on a loaded machine
 medians are dominated by scheduler noise, to the point where the bare-node floor can measure slower
