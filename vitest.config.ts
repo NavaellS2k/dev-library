@@ -9,7 +9,10 @@ import os from 'node:os';
  * dev-library targets modest machines, so its own tests should behave on one.
  */
 const cpus = os.availableParallelism?.() ?? os.cpus().length;
-const maxForks = Math.max(1, Math.min(4, Math.floor(cpus / 2)));
+const override = Number(process.env['DEVLIB_TEST_FORKS'] ?? '');
+const maxForks = Number.isFinite(override) && override > 0
+  ? override
+  : Math.max(1, Math.min(4, Math.floor(cpus / 2)));
 
 export default defineConfig({
   test: {

@@ -58,7 +58,13 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServerHand
     ctx: opts.ctx,
     dataDir: opts.dataDir,
     requestShutdown: () => {
-      void shutdown('client requested shutdown');
+      // Deferred by a tick so the 200 for this very request is flushed before
+      // we start dropping sockets — otherwise the caller never learns that its
+      // shutdown request succeeded.
+      const timer = setTimeout(() => {
+        void shutdown('client requested shutdown');
+      }, 50);
+      if (typeof timer.unref === 'function') timer.unref();
     },
   };
 
@@ -80,6 +86,12 @@ export async function startUiServer(opts: UiServerOptions): Promise<UiServerHand
       }
     }
     clients.clear();
+    // server.close() waits for every open connection to end, and an idle
+    // keep-alive socket will happily sit there for the keep-alive timeout. The
+    // promise of this panel is that closing the window really does stop the
+    // process, so drop the remaining sockets rather than waiting them out.
+    server.closeIdleConnections?.();
+    server.closeAllConnections?.();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     resolveClosed();
   };

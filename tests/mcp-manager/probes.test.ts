@@ -95,6 +95,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // fetch keeps connections alive, and server.close() waits for every open
+  // connection before its callback fires. Without dropping them first this
+  // teardown never completes, the worker never exits, and the whole run hangs
+  // instead of failing.
+  server.closeIdleConnections?.();
+  server.closeAllConnections?.();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
@@ -312,6 +318,8 @@ describe('probeHttp against a real HTTP server', () => {
     const url = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/`;
     const res = await probeHttp({ transport: 'http', url, headers: {} }, undefined, undefined, 500);
     expect(res.error).toMatch(/timed out/);
+    // The aborted request leaves a socket open; close() would wait for it.
+    slow.closeAllConnections?.();
     await new Promise<void>((r) => slow.close(() => r()));
   });
 });
