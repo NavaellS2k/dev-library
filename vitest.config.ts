@@ -4,15 +4,19 @@ import os from 'node:os';
 /**
  * Worker count is capped deliberately.
  *
- * Vitest defaults to one worker per test file, which on a 4 GB laptop means a
- * dozen forks competing for memory and the suite thrashing rather than running.
- * dev-library targets modest machines, so its own tests should behave on one.
+ * Vitest defaults to one worker per test file, which here means sixteen forks.
+ * On a 4 GB laptop that thrashes, and on CI it made teardown unreliable.
+ * dev-library targets modest machines, so its own suite should behave on one.
+ *
+ * These are top-level options: `poolOptions` was removed in Vitest 4, and a
+ * config that still nests them is silently ignored.
  */
 const cpus = os.availableParallelism?.() ?? os.cpus().length;
-const override = Number(process.env['DEVLIB_TEST_FORKS'] ?? '');
-const maxForks = Number.isFinite(override) && override > 0
-  ? override
-  : Math.max(1, Math.min(4, Math.floor(cpus / 2)));
+const override = Number(process.env['DEVLIB_TEST_WORKERS'] ?? '');
+const maxWorkers =
+  Number.isFinite(override) && override > 0
+    ? override
+    : Math.max(1, Math.min(4, Math.floor(cpus / 2)));
 
 export default defineConfig({
   test: {
@@ -22,10 +26,10 @@ export default defineConfig({
     // on a loaded machine; the budget is about catching hangs, not speed.
     testTimeout: 120000,
     hookTimeout: 120000,
+    teardownTimeout: 20000,
     pool: 'forks',
-    poolOptions: {
-      forks: { minForks: 1, maxForks },
-    },
+    maxWorkers,
+    minWorkers: 1,
     reporters: ['default'],
   },
 });

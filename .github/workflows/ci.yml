@@ -13,8 +13,9 @@ jobs:
   test:
     name: ${{ matrix.os }} / node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
-    # A hang should fail the job, not sit in the queue for hours.
-    timeout-minutes: 25
+    # The suite runs in about a minute, so a hang should fail quickly rather
+    # than sitting in the queue.
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -38,7 +39,10 @@ jobs:
         run: npm run build
 
       - name: Test
-        run: npm test
+        # The hanging-process reporter costs nothing on a clean run and names
+        # the open handle if the process ever fails to exit, so a hang is
+        # diagnosable from the same run rather than the next one.
+        run: npx vitest run --reporter=default --reporter=hanging-process
         env:
           # Generous enough for a slow runner, tight enough that a genuine hang
           # fails the job rather than consuming the whole timeout.
