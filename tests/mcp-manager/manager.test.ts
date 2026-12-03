@@ -54,7 +54,7 @@ import {
   overCapClients,
 } from '../../src/mcp-manager/toolcap.js';
 import { parseJsonc } from '../../src/jsonc.js';
-import type { OsContext } from '../../src/os-context.js';
+import { normalizePlatform, type OsContext } from '../../src/os-context.js';
 import type { McpRegistry, RegistryEntry, SkillRecord } from '../../src/types.js';
 
 let tmp: string;
@@ -62,6 +62,7 @@ let home: string;
 let dataDir: string;
 let ws: string;
 let ctx: OsContext;
+let hostCtx: OsContext;
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'devlib-mgr-'));
@@ -71,11 +72,16 @@ beforeEach(() => {
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(ws, { recursive: true });
   ctx = { platform: 'linux', homedir: home, cwd: ws, env: {} };
+  // Tests that resolve real files on disk need a context whose platform matches
+  // the host, so PATH splitting and path separators line up with the temp dirs.
+  hostCtx = { platform: normalizePlatform(process.platform), homedir: home, cwd: ws, env: {} };
 });
 
 afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+const isWindowsHost = normalizePlatform(process.platform) === 'win32';
 
 function put(file: string, content: string): string {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -132,60 +138,77 @@ describe('secret masking', () => {
 describe('binary resolution', () => {
   it('accepts an absolute executable', () => {
     const exe = mkExe(path.join(tmp, 'bin', 'mytool'));
-    const res = resolveBinary(exe, ctx);
+    const res = resolveBinary(exe, hostCtx);
     expect(res.status).toBe('ok');
     expect(res.resolvedPath).toBe(exe);
   });
 
   it('reports a missing absolute path', () => {
-    expect(resolveBinary('/nope/nothing', ctx).status).toBe('missing');
+    expect(resolveBinary(path.join(tmp, 'nope', 'nothing'), hostCtx).status).toBe('missing');
   });
 
   it('finds a bare command on PATH', () => {
     const dir = path.join(tmp, 'bin');
     mkExe(path.join(dir, 'npx'));
-    const res = resolveBinary('npx', { ...ctx, env: { PATH: dir } });
+    const res = resolveBinary('npx', { ...hostCtx, env: { PATH: dir } });
     expect(res.status).toBe('ok');
     expect(res.resolvedPath).toBe(path.join(dir, 'npx'));
   });
 
   it('flags a relative command, which GUI clients cannot resolve', () => {
-    expect(resolveBinary('./scripts/run.sh', ctx).status).toBe('relative-warning');
-    expect(resolveBinary('sub/dir/tool', ctx).status).toBe('relative-warning');
+    expect(resolveBinary('./scripts/run.sh', hostCtx).status).toBe('relative-warning');
+    expect(resolveBinary('sub/dir/tool', hostCtx).status).toBe('relative-warning');
   });
 
   it('reports missing for an unknown bare command and lists where it looked', () => {
-    const res = resolveBinary('definitely-not-installed-xyz', { ...ctx, env: { PATH: path.join(tmp, 'bin') } });
+    const res = resolveBinary('definitely-not-installed-xyz', { ...hostCtx, env: { PATH: path.join(tmp, 'bin') } });
     expect(res.status).toBe('missing');
     expect(res.searched.length).toBeGreaterThan(0);
   });
 
   it('rejects an empty command', () => {
-    expect(resolveBinary('   ', ctx).status).toBe('missing');
+    expect(resolveBinary('   ', hostCtx).status).toBe('missing');
   });
 
   it('searches nvm, fnm, volta and homebrew locations on unix', () => {
     fs.mkdirSync(path.join(home, '.nvm', 'versions', 'node', 'v20.11.0', 'bin'), { recursive: true });
     fs.mkdirSync(path.join(home, '.local', 'share', 'fnm', 'node-versions', 'v22.1.0', 'installation', 'bin'), { recursive: true });
     const dirs = extraSearchDirs(ctx);
+    // A posix context must emit posix paths whatever host this runs on.
     expect(dirs.join('|')).toContain('.nvm/versions/node/v20.11.0/bin');
     expect(dirs.join('|')).toContain('fnm/node-versions/v22.1.0/installation/bin');
     expect(dirs).toContain('/opt/homebrew/bin');
-    expect(dirs).toContain(path.join(home, '.volta', 'bin'));
+    expect(dirs.join('|')).toContain('.volta/bin');
+  });
+
+  it('puts the user toolchain ahead of the system directories', () => {
+    const dirs = extraSearchDirs(ctx);
+    const homebrew = dirs.indexOf('/opt/homebrew/bin');
+    const userBin = dirs.findIndex((d) => d.includes('.local/bin'));
+    expect(userBin).toBeGreaterThanOrEqual(0);
+    expect(userBin).toBeLessThan(homebrew);
   });
 
   it('finds a node installed only under a version manager', () => {
     const nvmBin = path.join(home, '.nvm', 'versions', 'node', 'v20.11.0', 'bin');
-    mkExe(path.join(nvmBin, 'node'));
-    const res = resolveBinary('node', { ...ctx, env: { PATH: '/nonexistent' } });
+    // Windows resolution needs an extension present, so give it one there.
+    mkExe(path.join(nvmBin, isWindowsHost ? 'devlibnode.exe' : 'devlibnode'));
+    const res = resolveBinary('devlibnode', {
+      ...hostCtx,
+      env: { PATH: path.join(tmp, 'nonexistent') },
+    });
     expect(res.status).toBe('ok');
-    expect(res.resolvedPath).toBe(path.join(nvmBin, 'node'));
+    expect(res.resolvedPath).toContain('v20.11.0');
   });
 
   it('prefers the newest version-manager install', () => {
-    mkExe(path.join(home, '.nvm', 'versions', 'node', 'v18.0.0', 'bin', 'node'));
-    mkExe(path.join(home, '.nvm', 'versions', 'node', 'v22.0.0', 'bin', 'node'));
-    const res = resolveBinary('node', { ...ctx, env: { PATH: '/nonexistent' } });
+    const exe = isWindowsHost ? 'devlibnode.exe' : 'devlibnode';
+    mkExe(path.join(home, '.nvm', 'versions', 'node', 'v18.0.0', 'bin', exe));
+    mkExe(path.join(home, '.nvm', 'versions', 'node', 'v22.0.0', 'bin', exe));
+    const res = resolveBinary('devlibnode', {
+      ...hostCtx,
+      env: { PATH: path.join(tmp, 'nonexistent') },
+    });
     expect(res.resolvedPath).toContain('v22.0.0');
   });
 
@@ -207,7 +230,7 @@ describe('binary resolution', () => {
   });
 
   it('preflights the common runtimes', () => {
-    const res = preflightRuntimes(ctx);
+    const res = preflightRuntimes(hostCtx);
     expect(Object.keys(res).sort()).toEqual([...COMMON_RUNTIMES].sort());
   });
 });
@@ -291,7 +314,7 @@ describe('registry harvesting', () => {
     const dir = path.join(tmp, 'bin');
     mkExe(path.join(dir, 'npx'));
     put(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { github: { command: 'npx', args: [] }, broken: { command: 'nope-xyz', args: [] } } }));
-    const reg = harvestRegistry({ ...ctx, env: { PATH: dir } }, detectClients(ctx, { workspaceRoot: ws }));
+    const reg = harvestRegistry({ ...hostCtx, env: { PATH: dir } }, detectClients(ctx, { workspaceRoot: ws }));
     expect(reg.entries['github']!.binaryStatus).toBe('ok');
     expect(reg.entries['broken']!.binaryStatus).toBe('missing');
   });
@@ -398,9 +421,9 @@ describe('non-destructive toggling', () => {
 describe('pin absolute path', () => {
   it('resolves the binary and rewrites every enabled client', () => {
     const binDir = path.join(tmp, 'bin');
-    const npx = mkExe(path.join(binDir, 'npx'));
+    const npx = mkExe(path.join(binDir, isWindowsHost ? 'npx.cmd' : 'npx'));
     put(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { github: { command: 'npx', args: ['-y', 'g'] } } }, null, 2));
-    const pathCtx = { ...ctx, env: { PATH: binDir } };
+    const pathCtx = { ...hostCtx, env: { PATH: binDir } };
     const reg = harvestRegistry(pathCtx, detectClients(pathCtx, { workspaceRoot: ws }));
 
     const out = pinAbsolutePath(pathCtx, dataDir, reg, 'github', detectClients(pathCtx, { workspaceRoot: ws }));
@@ -776,7 +799,7 @@ describe('portable packs', () => {
 
   it('re-resolves binary paths for the importing machine', () => {
     const binDir = path.join(tmp, 'bin');
-    const npx = mkExe(path.join(binDir, 'npx'));
+    const npx = mkExe(path.join(binDir, isWindowsHost ? 'npx.cmd' : 'npx'));
     const pack = buildPack({
       registry: {
         schema_version: 1, updatedAt: 'x',
@@ -791,7 +814,7 @@ describe('portable packs', () => {
       },
       presets: EMPTY_PRESETS, skills: [], skillsRoot: path.join(dataDir, 'skills'), platform: 'darwin',
     });
-    const plan = planImport(pack, { ...ctx, env: { PATH: binDir } });
+    const plan = planImport(pack, { ...hostCtx, env: { PATH: binDir } });
     const gh = plan.servers[0]!;
     expect(gh.resolvedBinaryPath).toBe(npx);
     expect(gh.binaryStatus).toBe('ok');
@@ -804,7 +827,7 @@ describe('portable packs', () => {
       presets: {}, skills: [], placeholders: [], skipped: [],
       servers: [{ id: 's', transport: 'stdio', command: 'nope-xyz', args: [], env: {}, enabled: [], disabledTools: {} }],
     };
-    expect(planImport(pack, ctx).servers[0]!.binaryStatus).toBe('missing');
+    expect(planImport(pack, { ...hostCtx, env: { PATH: path.join(tmp, 'nope') } }).servers[0]!.binaryStatus).toBe('missing');
   });
 
   it('writes imported skills into the local store, ignoring traversal in paths', () => {

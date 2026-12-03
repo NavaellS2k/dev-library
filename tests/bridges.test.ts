@@ -52,10 +52,12 @@ describe('self paths', () => {
     expect(path.isAbsolute(paths.cliPath)).toBe(true);
   });
 
-  it('honours explicit overrides and env vars', () => {
+  it('honours explicit overrides', () => {
+    // The paths come back host-absolute, which on Windows means a drive letter
+    // gets prepended, so compare against the host's own resolution.
     expect(resolveSelfPaths({ nodePath: '/a/node', cliPath: '/b/cli.js' })).toEqual({
-      nodePath: '/a/node',
-      cliPath: '/b/cli.js',
+      nodePath: path.resolve('/a/node'),
+      cliPath: path.resolve('/b/cli.js'),
     });
   });
 

@@ -213,27 +213,22 @@ describe('static assets', () => {
 // --- browser launch ---------------------------------------------------------
 
 describe('browser launch plan', () => {
-  it('uses app mode when a chromium browser is present', () => {
-    const fakeBrowser = put(path.join(tmp, 'usr', 'bin', 'google-chrome'), '');
-    const original = chromiumCandidates({ platform: 'linux', homedir: tmp, cwd: tmp, env: {} });
-    expect(original.length).toBeGreaterThan(3);
-    // planLaunch checks real paths, so assert the fallback behaviour instead.
-    expect(fs.existsSync(fakeBrowser)).toBe(true);
+  it('uses app mode with an isolated profile when a chromium browser is given', () => {
+    const plan = planLaunch(ctx, 'http://127.0.0.1:1/?token=t', '/tmp/profile', '/usr/bin/chromium');
+    expect(plan.mode).toBe('app');
+    expect(plan.command).toBe('/usr/bin/chromium');
+    expect(plan.args).toContain('--app=http://127.0.0.1:1/?token=t');
+    expect(plan.args).toContain('--user-data-dir=/tmp/profile');
+    expect(plan.args).toContain('--no-first-run');
   });
 
-  it('falls back to the OS opener per platform', () => {
-    expect(planLaunch({ platform: 'darwin', homedir: '/Users/a', cwd: '/p', env: {} }, 'http://x', '/tmp/p')).toMatchObject({ command: 'open' });
-    expect(planLaunch({ platform: 'win32', homedir: 'C:\\u', cwd: 'C:\\p', env: {} }, 'http://x', 'C:\\p')).toMatchObject({ command: 'cmd.exe' });
-  });
-
-  it('passes an isolated profile and app flag when app mode is used', () => {
-    const plan = planLaunch(ctx, 'http://127.0.0.1:1/?token=t', '/tmp/profile');
-    if (plan.mode === 'app') {
-      expect(plan.args.some((a) => a.startsWith('--app='))).toBe(true);
-      expect(plan.args.some((a) => a.startsWith('--user-data-dir='))).toBe(true);
-    } else {
-      expect(plan.mode).toBe('default-browser');
-    }
+  it('falls back to the OS opener per platform when no chromium is found', () => {
+    // Browser detection is injected as null so the assertion does not depend on
+    // which browsers happen to be installed on the machine running the tests.
+    const none = null;
+    expect(planLaunch({ platform: 'darwin', homedir: '/Users/a', cwd: '/p', env: {} }, 'http://x', '/tmp/p', none)).toMatchObject({ mode: 'default-browser', command: 'open' });
+    expect(planLaunch({ platform: 'win32', homedir: 'C:\\u', cwd: 'C:\\p', env: {} }, 'http://x', 'C:\\p', none)).toMatchObject({ mode: 'default-browser', command: 'cmd.exe' });
+    expect(planLaunch({ platform: 'linux', homedir: '/home/a', cwd: '/p', env: {} }, 'http://x', '/tmp/p', none)).toMatchObject({ mode: 'default-browser', command: 'xdg-open' });
   });
 
   it('lists edge, chrome, brave and chromium candidates per platform', () => {

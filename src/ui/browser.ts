@@ -55,9 +55,21 @@ export interface LaunchPlan {
   args: string[];
 }
 
-/** Decide how to open the panel without launching anything (testable). */
-export function planLaunch(ctx: OsContext, url: string, profileDir: string): LaunchPlan {
-  const chromium = findChromium(ctx);
+/**
+ * Decide how to open the panel without launching anything.
+ *
+ * `browserPath` is injectable: by default we probe the real filesystem, but a
+ * caller (or a test) can pass an explicit path, or null to force the
+ * default-browser fallback, so the decision is verifiable without depending on
+ * which browsers happen to be installed.
+ */
+export function planLaunch(
+  ctx: OsContext,
+  url: string,
+  profileDir: string,
+  browserPath?: string | null,
+): LaunchPlan {
+  const chromium = browserPath === undefined ? findChromium(ctx) : browserPath;
   if (chromium) {
     return {
       mode: 'app',
@@ -79,8 +91,13 @@ export function planLaunch(ctx: OsContext, url: string, profileDir: string): Lau
 }
 
 /** Open the control panel, detached so the CLI is not its parent. */
-export function openPanel(ctx: OsContext, url: string, profileDir: string): LaunchPlan {
-  const plan = planLaunch(ctx, url, profileDir);
+export function openPanel(
+  ctx: OsContext,
+  url: string,
+  profileDir: string,
+  browserPath?: string | null,
+): LaunchPlan {
+  const plan = planLaunch(ctx, url, profileDir, browserPath);
   if (!plan.command) return { ...plan, mode: 'manual' };
   try {
     const child = spawn(plan.command, plan.args, {

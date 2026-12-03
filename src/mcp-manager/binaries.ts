@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { isDir, isFile, listDir } from '../fsx.js';
 import type { OsContext } from '../os-context.js';
 import { envGet, pathFor } from '../os-context.js';
@@ -61,21 +60,36 @@ export function extraSearchDirs(ctx: OsContext): string[] {
     dirs.push(p.join(home, '.bun', 'bin'));
     dirs.push(p.join(home, '.deno', 'bin'));
     // nvm and fnm keep one bin dir per installed node version.
-    dirs.push(...versionManagerBins(p.join(home, '.nvm', 'versions', 'node'), 'bin'));
-    dirs.push(...versionManagerBins(p.join(home, '.local', 'share', 'fnm', 'node-versions'), path.join('installation', 'bin')));
-    dirs.push(...versionManagerBins(p.join(home, '.fnm', 'node-versions'), path.join('installation', 'bin')));
-    dirs.push(...versionManagerBins(p.join(home, '.asdf', 'installs', 'nodejs'), 'bin'));
+    dirs.push(...versionManagerBins(ctx, p.join(home, '.nvm', 'versions', 'node'), ['bin']));
+    dirs.push(
+      ...versionManagerBins(ctx, p.join(home, '.local', 'share', 'fnm', 'node-versions'), [
+        'installation',
+        'bin',
+      ]),
+    );
+    dirs.push(
+      ...versionManagerBins(ctx, p.join(home, '.fnm', 'node-versions'), ['installation', 'bin']),
+    );
+    dirs.push(...versionManagerBins(ctx, p.join(home, '.asdf', 'installs', 'nodejs'), ['bin']));
     dirs.push('/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin');
   }
 
   return [...new Set(dirs)];
 }
 
-function versionManagerBins(root: string, suffix: string): string[] {
+/**
+ * One bin directory per installed runtime version, newest first.
+ *
+ * Paths are built with the context's path module rather than the host's, so a
+ * Windows context produces Windows paths even when the test runs on Linux and
+ * the other way round.
+ */
+function versionManagerBins(ctx: OsContext, root: string, suffix: string[]): string[] {
   if (!isDir(root)) return [];
+  const p = pathFor(ctx);
   return listDir(root)
     .filter((e) => e.isDir)
-    .map((e) => path.join(e.path, suffix))
+    .map((e) => p.join(e.path, ...suffix))
     .filter((d) => isDir(d))
     // Newest version first, so a resolved path points at a current runtime.
     .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
