@@ -589,7 +589,14 @@ describe('telemetry', () => {
   });
 
   it('never fails a resolve because telemetry could not be written', () => {
-    expect(() => recordToFile('/proc/definitely/not/writable.json', 10, 1)).not.toThrow();
+    // An unwritable path produced portably: the parent is a regular file, so
+    // any attempt to create a directory under it fails with ENOTDIR at once.
+    // The previous version wrote to /proc, which is Linux-only and on Windows
+    // would have resolved to C:\proc and created real directories.
+    const blocker = put(path.join(tmp, 'not-a-directory'), 'x');
+    const unwritable = path.join(blocker, 'nested', 'telemetry.json');
+    expect(() => recordToFile(unwritable, 10, 1)).not.toThrow();
+    expect(loadTelemetry(unwritable)).toMatchObject({ invocations: 0 });
   });
 });
 
