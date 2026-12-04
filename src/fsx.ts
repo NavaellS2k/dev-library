@@ -299,11 +299,29 @@ export const DEFAULT_SKIP = new Set([
   '.idea',
 ]);
 
+/**
+ * Stat a path for the staleness check.
+ *
+ * For a directory `size` is its entry count, not a byte size. A directory's
+ * mtime alone cannot detect a child appearing: if the child is created inside
+ * the same millisecond the index was built, the recorded mtime and the current
+ * one are equal and the new skill stays invisible until something else changes.
+ * The entry count closes that hole without a watcher. A rename keeps the count
+ * but moves the child's own path, whose fingerprint then reads as missing.
+ */
 export function statInfo(p: string): { mtimeMs: number; size: number } | null {
   try {
     const st = fs.statSync(p);
-    return { mtimeMs: Math.floor(st.mtimeMs), size: st.isDirectory() ? 0 : st.size };
+    return { mtimeMs: Math.floor(st.mtimeMs), size: st.isDirectory() ? dirEntryCount(p) : st.size };
   } catch {
     return null;
+  }
+}
+
+function dirEntryCount(p: string): number {
+  try {
+    return fs.readdirSync(p).length;
+  } catch {
+    return -1;
   }
 }

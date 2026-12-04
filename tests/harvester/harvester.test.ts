@@ -449,6 +449,24 @@ describe('incremental self-healing refresh', () => {
     expect(isStale(built.index)).toBe(true);
   });
 
+  it('detects a brand new skill even when the root mtime did not move', async () => {
+    // The flake this pins: on a fast machine the child can be created inside
+    // the same millisecond the index was built, leaving the root's mtime
+    // identical. Freezing the mtime back reproduces that deterministically.
+    const root = path.join(home, '.claude', 'skills');
+    put(path.join(root, 'one', 'SKILL.md'), skillMd('one'));
+    const built = await buildGlobalIndex({ ctx, dataDir, workspaceRoot: null, cwd: ws });
+    const before = fs.statSync(root);
+
+    put(path.join(root, 'two', 'SKILL.md'), skillMd('two'));
+    fs.utimesSync(root, before.atime, before.mtime);
+    // statInfo floors mtimeMs, so the floored value is what isStale compares.
+    expect(Math.floor(fs.statSync(root).mtimeMs)).toBe(Math.floor(before.mtimeMs));
+
+    expect(isStale(built.index)).toBe(true);
+    expect(changedPaths(built.index)).toContain(root);
+  });
+
   it('detects a deleted skill', async () => {
     const root = path.join(home, '.claude', 'skills');
     const file = put(path.join(root, 'one', 'SKILL.md'), skillMd('one'));
