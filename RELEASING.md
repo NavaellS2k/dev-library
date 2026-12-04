@@ -53,24 +53,38 @@ Dead ends, for the record:
   publisher is attached to an *existing* package; npm has no pending-publisher
   concept.
 
-So for the **first** publish of a new package, one of these:
+A bypass-2FA granular token **does not work either**, despite being exactly what
+the error message asks for. Verified against a token npm itself reports as:
 
-1. **Granular token with Bypass 2FA.** npmjs.com → Access Tokens → Generate New
-   Token → Granular → permission "Read and write (publish and stage)" → tick
-   **Bypass 2FA** (max 90-day lifetime).
+```json
+{ "bypass_2fa": true,
+  "permissions": [{ "name": "package", "action": "write" }],
+  "scopes": [{ "name": null, "type": "package" }],   // null = all packages
+  "revoked": null, "expiry": "2026-12-11T11:45:56.482Z" }
+```
 
-   ```bash
-   npm config set //registry.npmjs.org/:_authToken <token>
-   npm publish --access public
-   ```
+`npm whoami` answers with that token and `accessed` updates on each attempt, so
+the credential is live and correct — and `npm publish` still returns the same
+`403`. npm's stated target for removing direct publishing through bypass-2FA
+tokens is January 2027, but on this account it is **already enforced**; the
+error text just has not caught up. `npm stage publish` with the same token still
+fails its uniqueness check, so staging is no way around it.
 
-   npm is targeting **January 2027** to remove direct publishing through
-   bypass-2FA tokens, so treat this as a bridge, not the long-term answer.
+That leaves exactly one route for the **first** publish of a package that does
+not exist yet: lower the account's 2FA mode so writes do not demand a second
+factor.
 
-2. **Set 2FA to authorization-only.** npmjs.com → Account → Two-Factor
-   Authentication → authorization only. Writes then need no second factor and
-   the ordinary `npm login` session publishes. This weakens the account, so it
-   is a deliberate trade, not a default.
+```bash
+npm profile enable-2fa auth-only
+```
+
+or npmjs.com -> Account -> Two-Factor Authentication -> authorization only. Then
+an ordinary `npm login` session publishes.
+
+This genuinely weakens the account: anyone holding a session or token can
+publish without a second factor. It is a deliberate trade for getting version
+one out, and worth reversing (`npm profile enable-2fa auth-and-writes`) once
+trusted publishing is configured and the CLI no longer needs to publish at all.
 
 Never pass a **recovery code** to `--otp`. It is accepted and then locks the
 account for 72 hours with no early release, publishing included.
