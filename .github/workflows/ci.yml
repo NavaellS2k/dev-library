@@ -42,11 +42,27 @@ jobs:
         # The hanging-process reporter costs nothing on a clean run and names
         # the open handle if the process ever fails to exit, so a hang is
         # diagnosable from the same run rather than the next one.
-        run: npx vitest run --reporter=default --reporter=hanging-process
+        #
+        # The output is teed to a file and uploaded below: downloading the run
+        # log needs admin rights on the repository, an artifact does not, so
+        # this is the only way a collaborator can read a failure.
+        shell: bash
+        run: |
+          set -o pipefail
+          npx vitest run --reporter=default --reporter=hanging-process 2>&1 | tee test-output.txt
         env:
           # Generous enough for a slow runner, tight enough that a genuine hang
           # fails the job rather than consuming the whole timeout.
           DEVLIB_TEST_SPAWN_TIMEOUT: '120000'
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output-${{ matrix.os }}-node${{ matrix.node }}
+          path: test-output.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Measure budgets
         run: npm run measure
