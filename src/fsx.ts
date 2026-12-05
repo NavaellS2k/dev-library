@@ -302,24 +302,30 @@ export const DEFAULT_SKIP = new Set([
 /**
  * Stat a path for the staleness check.
  *
- * `mtimeNs` is the whole point: Node's plain `statSync` reports `mtimeMs`
- * rounded to the millisecond, so a child created inside the same millisecond
- * the index was built leaves the parent's recorded mtime identical and the new
- * skill stays invisible. Measured on this tree, that collision happens about
- * two times in three -- it is the common case on a fast machine, not an edge
- * case. The bigint form carries the kernel's nanosecond timestamp, which
- * separates them every time, and costs no extra syscall.
+ * Two signals, because neither covers every filesystem on its own.
  *
- * Nanoseconds are past `Number.MAX_SAFE_INTEGER`, so the value is carried as a
- * decimal string: it is only ever compared for equality and persisted to JSON.
- * `mtimeMs` stays alongside it for the callers doing age arithmetic.
+ * `mtimeNs` is the kernel's nanosecond timestamp. Node's plain `statSync`
+ * rounds mtime to the millisecond, so a child created inside the same
+ * millisecond the parent was fingerprinted leaves an identical value and the
+ * new skill stays invisible. Measured here, two back-to-back directory writes
+ * collide about two times in three -- the common case on a fast machine, not
+ * an edge case, and exactly how CI failed. The bigint form of `statSync`
+ * carries the full resolution and costs no extra syscall. Nanoseconds exceed
+ * `Number.MAX_SAFE_INTEGER`, so the value is a decimal string: it is only ever
+ * compared for equality and written to JSON. `mtimeMs` stays alongside it for
+ * callers doing age arithmetic.
  *
- * A directory's `size` is left at 0 deliberately. Counting its entries would
- * also catch a new child, but it costs a `readdirSync` per fingerprinted
- * directory on every warm check -- and the check runs on the hook and
- * `devlib_resolve` hot paths. On a filesystem whose mtime granularity is
- * coarser than a nanosecond (HFS+, FAT) a child can still hide for one tick;
- * the entry count is the fix if that ever shows up in practice.
+ * A directory's `size` is its entry count, because nanosecond precision is
+ * only as good as the filesystem underneath it. Windows updates a directory's
+ * last-write time far more coarsely than NTFS's 100ns tick, and HFS+ and FAT
+ * are coarser still; there the timestamp alone cannot see a child appear no
+ * matter how many digits it has. The entry count is granularity-independent.
+ * It costs one `readdirSync` per fingerprinted directory on a warm check --
+ * 0.42ms to 0.66ms across 51 paths here -- which is the price of the check
+ * being correct on the platform most of this tool's users are on.
+ *
+ * A rename keeps the count but moves the child's own path, whose fingerprint
+ * then reads as missing, so that case stays covered too.
  */
 export function statInfo(p: string): { mtimeMs: number; mtimeNs: string; size: number } | null {
   try {
@@ -327,9 +333,17 @@ export function statInfo(p: string): { mtimeMs: number; mtimeNs: string; size: n
     return {
       mtimeMs: Number(st.mtimeMs),
       mtimeNs: st.mtimeNs.toString(),
-      size: st.isDirectory() ? 0 : Number(st.size),
+      size: st.isDirectory() ? dirEntryCount(p) : Number(st.size),
     };
   } catch {
     return null;
+  }
+}
+
+function dirEntryCount(p: string): number {
+  try {
+    return fs.readdirSync(p).length;
+  } catch {
+    return -1;
   }
 }

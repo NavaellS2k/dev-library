@@ -450,14 +450,16 @@ describe('incremental self-healing refresh', () => {
     expect(isStale(built.index)).toBe(true);
   });
 
-  it('fingerprints a directory with sub-millisecond resolution', () => {
-    // The precision the whole staleness check rests on, and the flake it fixes:
-    // on a fast machine a new skill lands inside the same millisecond the root
-    // was fingerprinted, and a millisecond-resolution mtime cannot tell the two
-    // states apart, so the skill stays invisible. Twenty back-to-back pairs
-    // because a single pair is only a coin flip -- rounded to the millisecond
-    // roughly two thirds of them collide, so one pass with a rounded mtime
-    // fails this outright.
+  it('sees a child appear in a directory on any filesystem', () => {
+    // The flake this pins: on a fast machine a new skill lands inside the same
+    // millisecond the root was fingerprinted. Rounded to the millisecond those
+    // two states are identical roughly two thirds of the time, so the skill
+    // stayed invisible -- the common case on CI, not an edge case. Twenty
+    // back-to-back pairs because a single pair is a coin flip.
+    //
+    // Deliberately compares the whole fingerprint rather than the timestamp:
+    // which of the two signals separates the states is the filesystem's
+    // business, and on a coarse one only the entry count does.
     const dir = path.join(home, 'ns');
     for (let i = 0; i < 20; i += 1) {
       const d = path.join(dir, `r${i}`);
@@ -468,7 +470,7 @@ describe('incremental self-healing refresh', () => {
 
       expect(before).not.toBeNull();
       expect(after).not.toBeNull();
-      expect(after?.mtimeNs, `pair ${i} was not separated`).not.toBe(before?.mtimeNs);
+      expect(after, `pair ${i} was not separated`).not.toEqual(before);
     }
   });
 
