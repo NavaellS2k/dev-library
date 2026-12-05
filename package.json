@@ -1,6 +1,6 @@
 {
   "name": "@nexlstudio/dev-library",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local AI Skill, Plugin, Connector & MCP control plane with a 4-command CLI, deterministic skill router and zero-Electron dashboard.",
   "keywords": [
     "mcp",
@@ -42,6 +42,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "measure": "node scripts/measure.mjs",
+    "version": "node scripts/sync-version.mjs && git add src/version.ts",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
