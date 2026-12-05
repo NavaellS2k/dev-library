@@ -1,5 +1,5 @@
 {
-  "name": "dev-library",
+  "name": "@nexlstudio/dev-library",
   "version": "0.1.0",
   "description": "Local AI Skill, Plugin, Connector & MCP control plane with a 4-command CLI, deterministic skill router and zero-Electron dashboard.",
   "keywords": [

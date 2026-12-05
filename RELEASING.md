@@ -2,19 +2,45 @@
 
 ## Publishing to npm
 
-The package name is **`dev-library`**. The binary is `devlib`, but `devlib` is
-an unrelated package on npm owned by someone else — so the shorthand is
-`npx dev-library`, never `npx devlib`.
+The package name is **`@nexlstudio/dev-library`**, published from the
+`nexlstudio` npm account. The binary is `devlib`, but `devlib` is an unrelated
+package on npm owned by someone else, so the shorthand is
+`npx @nexlstudio/dev-library`, never `npx devlib`.
 
 ```bash
 npm run build && npm test      # budgets are enforced by the build; see README
 npm publish --access public
 ```
 
+`--access public` is required on the **first** publish of a scoped package;
+without it npm defaults the scope to restricted and the publish is refused on a
+free account.
+
+### Why the name is scoped
+
+The unscoped name `dev-library` is unregistered but unpublishable:
+
+```
+403 Forbidden - PUT https://registry.npmjs.org/dev-library
+Package name too similar to existing package devlibrary; try renaming your package
+```
+
+`devlibrary` exists, and npm's typosquatting check rejects anything that
+collapses to the same string once separators are stripped. That rules out
+`dev-library`, `dev_library` and `dev.library` alike. Scoped names are exempt
+from the similarity check, so `@nexlstudio/dev-library` publishes unchanged —
+which is also why renaming to `devlib-cli` or `dev-library-cli` (both free) was
+not worth the loss of the obvious name.
+
 ### Two-factor authentication
 
-The publishing account has `two-factor auth: auth-and-writes` (check with
-`npm profile get`), so the registry demands a second factor on **every** write,
+This section is history from a first attempt on a **different** account
+(`navaells2k`), kept because the failure modes are not documented anywhere else.
+The `nexlstudio` account publishes with an ordinary granular token and none of
+this applies to it.
+
+That account had `two-factor auth: auth-and-writes` (check with
+`npm profile get`), so the registry demanded a second factor on **every** write,
 not just at login. A plain `npm publish` fails with:
 
 ```
@@ -70,9 +96,9 @@ tokens is January 2027, but on this account it is **already enforced**; the
 error text just has not caught up. `npm stage publish` with the same token still
 fails its uniqueness check, so staging is no way around it.
 
-That leaves exactly one route for the **first** publish of a package that does
-not exist yet: lower the account's 2FA mode so writes do not demand a second
-factor.
+On such an account that leaves exactly one route for the **first** publish of a
+package that does not exist yet: lower the account's 2FA mode so writes do not
+demand a second factor.
 
 ```bash
 npm profile enable-2fa auth-only
@@ -95,7 +121,7 @@ Once the package is on the registry, wire up OIDC trusted publishing and stop
 storing tokens altogether:
 
 ```bash
-npm trust github dev-library --repo NavaellS2k/dev-library --file release.yml --allow-publish
+npm trust github @nexlstudio/dev-library --repo NavaellS2k/dev-library --file release.yml --allow-publish
 ```
 
 `.github/workflows/release.yml` then needs `permissions: { id-token: write,
@@ -113,7 +139,7 @@ the real thing:
 
 ```bash
 npm pack --pack-destination /tmp/verify
-cd /tmp/verify && npm init -y && npm install ./dev-library-<version>.tgz
+cd /tmp/verify && npm init -y && npm install ./nexlstudio-dev-library-<version>.tgz
 ls node_modules/.bin/            # must list devlib
 ./node_modules/.bin/devlib --version
 ```

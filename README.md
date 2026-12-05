@@ -51,7 +51,7 @@ MCP server it can find, bridges them all, and puts a shortcut on your desktop.
 Node.js 20 or newer. Nothing else.
 
 ```bash
-npm install -g github:NavaellS2k/dev-library
+npm install -g @nexlstudio/dev-library
 devlib artuseall
 ```
 
