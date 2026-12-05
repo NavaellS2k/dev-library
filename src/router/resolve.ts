@@ -83,7 +83,8 @@ function fingerprintCachePath(dataDir: string, ctx: OsContext, root: string): st
 
 interface CachedFingerprint {
   builtAt: number;
-  rootMtimeMs: number;
+  /** Nanosecond mtime of the root; see statInfo for why not milliseconds. */
+  rootMtimeNs: string;
   fingerprint: ProjectFingerprint;
 }
 
@@ -95,7 +96,7 @@ export function cachedFingerprint(
 ): ProjectFingerprint {
   const file = fingerprintCachePath(dataDir, ctx, root);
   const rootStat = statInfo(root);
-  const rootMtimeMs = rootStat?.mtimeMs ?? -1;
+  const rootMtimeNs = rootStat?.mtimeNs ?? '';
 
   if (!force) {
     const cached = readJson<CachedFingerprint | null>(file, null);
@@ -103,7 +104,7 @@ export function cachedFingerprint(
       cached &&
       cached.fingerprint &&
       Array.isArray(cached.fingerprint.files) &&
-      cached.rootMtimeMs === rootMtimeMs &&
+      cached.rootMtimeNs === rootMtimeNs &&
       Date.now() - cached.builtAt < FINGERPRINT_TTL_MS
     ) {
       return cached.fingerprint;
@@ -112,7 +113,7 @@ export function cachedFingerprint(
 
   const fingerprint = fingerprintProject(root);
   try {
-    atomicWriteJson(file, { builtAt: Date.now(), rootMtimeMs, fingerprint } satisfies CachedFingerprint);
+    atomicWriteJson(file, { builtAt: Date.now(), rootMtimeNs, fingerprint } satisfies CachedFingerprint);
   } catch {
     // A read-only data dir must not break routing.
   }

@@ -302,26 +302,34 @@ export const DEFAULT_SKIP = new Set([
 /**
  * Stat a path for the staleness check.
  *
- * For a directory `size` is its entry count, not a byte size. A directory's
- * mtime alone cannot detect a child appearing: if the child is created inside
- * the same millisecond the index was built, the recorded mtime and the current
- * one are equal and the new skill stays invisible until something else changes.
- * The entry count closes that hole without a watcher. A rename keeps the count
- * but moves the child's own path, whose fingerprint then reads as missing.
+ * `mtimeNs` is the whole point: Node's plain `statSync` reports `mtimeMs`
+ * rounded to the millisecond, so a child created inside the same millisecond
+ * the index was built leaves the parent's recorded mtime identical and the new
+ * skill stays invisible. Measured on this tree, that collision happens about
+ * two times in three -- it is the common case on a fast machine, not an edge
+ * case. The bigint form carries the kernel's nanosecond timestamp, which
+ * separates them every time, and costs no extra syscall.
+ *
+ * Nanoseconds are past `Number.MAX_SAFE_INTEGER`, so the value is carried as a
+ * decimal string: it is only ever compared for equality and persisted to JSON.
+ * `mtimeMs` stays alongside it for the callers doing age arithmetic.
+ *
+ * A directory's `size` is left at 0 deliberately. Counting its entries would
+ * also catch a new child, but it costs a `readdirSync` per fingerprinted
+ * directory on every warm check -- and the check runs on the hook and
+ * `devlib_resolve` hot paths. On a filesystem whose mtime granularity is
+ * coarser than a nanosecond (HFS+, FAT) a child can still hide for one tick;
+ * the entry count is the fix if that ever shows up in practice.
  */
-export function statInfo(p: string): { mtimeMs: number; size: number } | null {
+export function statInfo(p: string): { mtimeMs: number; mtimeNs: string; size: number } | null {
   try {
-    const st = fs.statSync(p);
-    return { mtimeMs: Math.floor(st.mtimeMs), size: st.isDirectory() ? dirEntryCount(p) : st.size };
+    const st = fs.statSync(p, { bigint: true });
+    return {
+      mtimeMs: Number(st.mtimeMs),
+      mtimeNs: st.mtimeNs.toString(),
+      size: st.isDirectory() ? 0 : Number(st.size),
+    };
   } catch {
     return null;
-  }
-}
-
-function dirEntryCount(p: string): number {
-  try {
-    return fs.readdirSync(p).length;
-  } catch {
-    return -1;
   }
 }

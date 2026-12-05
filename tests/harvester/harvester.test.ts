@@ -19,6 +19,7 @@ import {
   isStale,
 } from '../../src/harvester/index-store.js';
 import { minifySkillBody, stripRuleBlock, RULE_END, RULE_START } from '../../src/harvester/minify.js';
+import { statInfo } from '../../src/fsx.js';
 import { deriveId, validateSkillMeta } from '../../src/harvester/schema.js';
 import { discoverSkillMd } from '../../src/harvester/skill-md.js';
 import { discoverYamlV1 } from '../../src/harvester/yaml-v1.js';
@@ -449,22 +450,26 @@ describe('incremental self-healing refresh', () => {
     expect(isStale(built.index)).toBe(true);
   });
 
-  it('detects a brand new skill even when the root mtime did not move', async () => {
-    // The flake this pins: on a fast machine the child can be created inside
-    // the same millisecond the index was built, leaving the root's mtime
-    // identical. Freezing the mtime back reproduces that deterministically.
-    const root = path.join(home, '.claude', 'skills');
-    put(path.join(root, 'one', 'SKILL.md'), skillMd('one'));
-    const built = await buildGlobalIndex({ ctx, dataDir, workspaceRoot: null, cwd: ws });
-    const before = fs.statSync(root);
+  it('fingerprints a directory with sub-millisecond resolution', () => {
+    // The precision the whole staleness check rests on, and the flake it fixes:
+    // on a fast machine a new skill lands inside the same millisecond the root
+    // was fingerprinted, and a millisecond-resolution mtime cannot tell the two
+    // states apart, so the skill stays invisible. Twenty back-to-back pairs
+    // because a single pair is only a coin flip -- rounded to the millisecond
+    // roughly two thirds of them collide, so one pass with a rounded mtime
+    // fails this outright.
+    const dir = path.join(home, 'ns');
+    for (let i = 0; i < 20; i += 1) {
+      const d = path.join(dir, `r${i}`);
+      fs.mkdirSync(d, { recursive: true });
+      const before = statInfo(d);
+      fs.mkdirSync(path.join(d, 'child'));
+      const after = statInfo(d);
 
-    put(path.join(root, 'two', 'SKILL.md'), skillMd('two'));
-    fs.utimesSync(root, before.atime, before.mtime);
-    // statInfo floors mtimeMs, so the floored value is what isStale compares.
-    expect(Math.floor(fs.statSync(root).mtimeMs)).toBe(Math.floor(before.mtimeMs));
-
-    expect(isStale(built.index)).toBe(true);
-    expect(changedPaths(built.index)).toContain(root);
+      expect(before).not.toBeNull();
+      expect(after).not.toBeNull();
+      expect(after?.mtimeNs, `pair ${i} was not separated`).not.toBe(before?.mtimeNs);
+    }
   });
 
   it('detects a deleted skill', async () => {

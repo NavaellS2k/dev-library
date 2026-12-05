@@ -164,12 +164,13 @@ export interface SkillRecord extends SkillMeta {
 
 export interface Fingerprint {
   path: string;
-  mtimeMs: number;
+  /** Nanosecond mtime as a decimal string; '' when the path is missing. */
+  mtimeNs: string;
   size: number;
 }
 
 export interface SkillIndex {
-  schema_version: 1;
+  schema_version: 2;
   builtAt: string;
   /** mtime fingerprints of every scanned dir and file, for staleness checks. */
   fingerprints: Fingerprint[];

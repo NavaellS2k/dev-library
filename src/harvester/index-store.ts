@@ -28,8 +28,10 @@ export interface IndexBundle {
   rejected: { path: string; errors: string[] }[];
 }
 
+const INDEX_SCHEMA_VERSION = 2;
+
 const EMPTY_INDEX: SkillIndex = {
-  schema_version: 1,
+  schema_version: 2,
   builtAt: new Date(0).toISOString(),
   fingerprints: [],
   skills: [],
@@ -51,10 +53,10 @@ export function isStale(index: SkillIndex): boolean {
   for (const fp of index.fingerprints) {
     const st = statInfo(fp.path);
     if (st === null) {
-      if (fp.mtimeMs !== -1) return true;
+      if (fp.mtimeNs !== '') return true;
       continue;
     }
-    if (st.mtimeMs !== fp.mtimeMs || st.size !== fp.size) return true;
+    if (st.mtimeNs !== fp.mtimeNs || st.size !== fp.size) return true;
   }
   return false;
 }
@@ -65,10 +67,10 @@ export function changedPaths(index: SkillIndex): string[] {
   for (const fp of index.fingerprints) {
     const st = statInfo(fp.path);
     if (st === null) {
-      if (fp.mtimeMs !== -1) out.push(fp.path);
+      if (fp.mtimeNs !== '') out.push(fp.path);
       continue;
     }
-    if (st.mtimeMs !== fp.mtimeMs || st.size !== fp.size) out.push(fp.path);
+    if (st.mtimeNs !== fp.mtimeNs || st.size !== fp.size) out.push(fp.path);
   }
   return out;
 }
@@ -121,7 +123,7 @@ export async function buildGlobalIndex(opts: BuildOptions): Promise<{
   const skills = finalise([...bundles.records, ...loose.records, ...legacy.records]);
   return {
     index: {
-      schema_version: 1,
+      schema_version: 2,
       builtAt: new Date().toISOString(),
       fingerprints: dedupeFingerprints([
         ...bundles.fingerprints,
@@ -155,7 +157,7 @@ export async function buildWorkspaceIndex(opts: BuildOptions): Promise<{
   const skills = finalise([...bundles.records, ...loose.records, ...legacy.records]);
   return {
     index: {
-      schema_version: 1,
+      schema_version: 2,
       builtAt: new Date().toISOString(),
       fingerprints: dedupeFingerprints([
         ...bundles.fingerprints,
@@ -238,6 +240,11 @@ export function loadIndex(file: string): SkillIndex {
   if (!raw || !Array.isArray(raw.skills) || !Array.isArray(raw.fingerprints)) {
     return { ...EMPTY_INDEX };
   }
+  // An index written by an older schema has fingerprints of a different shape.
+  // Discarding it costs one rebuild; reading it could compare the wrong field
+  // and report a stale tree as fresh, which is the one failure this check
+  // exists to prevent.
+  if (raw.schema_version !== INDEX_SCHEMA_VERSION) return { ...EMPTY_INDEX };
   return raw;
 }
 

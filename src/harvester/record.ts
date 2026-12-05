@@ -81,12 +81,12 @@ function relativePosix(root: string, file: string): string {
   return normFile.startsWith(`${normRoot}/`) ? normFile.slice(normRoot.length + 1) : normFile;
 }
 
-/** Fingerprint a path for the staleness check. Missing paths get mtime -1. */
+/** Fingerprint a path for the staleness check. Missing paths get an empty mtime. */
 export function fingerprint(path: string): Fingerprint {
   const st = statInfo(path);
   return st === null
-    ? { path, mtimeMs: -1, size: -1 }
-    : { path, mtimeMs: st.mtimeMs, size: st.size };
+    ? { path, mtimeNs: '', size: -1 }
+    : { path, mtimeNs: st.mtimeNs, size: st.size };
 }
 
 export function readBody(path: string): string | null {
